@@ -136,7 +136,7 @@ enum AccountLauncher {
         NSWorkspace.shared.open(url)
     }
 
-    private static func shellQuote(_ s: String) -> String {
+    static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

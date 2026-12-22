@@ -102,7 +102,8 @@ struct PopoverView: View {
 
             Text("Prefer to keep everything local? Settings can track a Claude "
                  + "Code config directory instead — no credentials, but only "
-                 + "what Claude Code last cached on this Mac.")
+                 + "what Claude Code last cached on this Mac. ChatGPT accounts "
+                 + "signed in to Codex can be added there too.")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -116,10 +117,16 @@ struct PopoverView: View {
         for entry in store.accounts where entry.fiveHour.source.isOfficial || entry.weekly.source.isOfficial {
             official += 1
         }
-        if official == 0 { return "Run Claude Code to refresh its usage figures" }
+        let chatGPT = store.accounts.filter { $0.provider == .chatGPT }.count
+        let reporter = chatGPT == 0 ? "Claude"
+            : (chatGPT == store.accounts.count ? "ChatGPT" : "Claude and ChatGPT")
+        if official == 0 {
+            return chatGPT == 0 ? "Run Claude Code to refresh its usage figures"
+                                : "No current usage figures"
+        }
         return official == store.accounts.count
-            ? "Figures reported by Claude"
-            : "Reported by Claude where available"
+            ? "Figures reported by \(reporter)"
+            : "Reported by \(reporter) where available"
     }
 
     // MARK: - Footer
@@ -190,6 +197,12 @@ private struct AccountSection: View {
                         .foregroundStyle(.secondary)
                         .help("Fetched from claude.ai with a session key, so it "
                               + "covers the whole account and refreshes on demand.")
+                } else if entry.provider == .chatGPT {
+                    Text("CHATGPT")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .help("The Codex limits of this ChatGPT account, fetched "
+                              + "through the Codex CLI on every refresh.")
                 } else if entry.isCurrent {
                     Text("ACTIVE")
                         .font(.system(size: 8, weight: .bold))
@@ -240,20 +253,25 @@ private struct GaugeRow: View {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 8))
                         .foregroundStyle(.secondary)
-                        .help("This is Anthropic's own figure, the same one `/usage` "
-                              + "shows in the terminal (\(gauge.source.label)).")
+                        .help(gauge.provider == .chatGPT
+                              ? "This is OpenAI's own figure, the same one `/status` "
+                                + "shows in Codex (\(gauge.sourceLabel))."
+                              : "This is Anthropic's own figure, the same one `/usage` "
+                                + "shows in the terminal (\(gauge.sourceLabel)).")
                 } else if gauge.isCalibrated {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 8))
                         .foregroundStyle(.secondary)
                         .help("Claude's cached figure has gone stale, so this is "
-                              + "carried forward locally (\(gauge.source.label)). "
+                              + "carried forward locally (\(gauge.sourceLabel)). "
                               + "Run Claude Code to refresh it.")
                 } else {
                     Image(systemName: "questionmark.circle")
                         .font(.system(size: 8))
                         .foregroundStyle(.secondary)
-                        .help("Claude Code has not reported usage for this account yet.")
+                        .help(gauge.provider == .chatGPT
+                              ? "ChatGPT has not reported this limit."
+                              : "Claude Code has not reported usage for this account yet.")
                 }
                 Spacer()
                 Text(gauge.isCalibrated ? "\(gauge.percent)%" : "—")
@@ -277,7 +295,7 @@ private struct GaugeRow: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             } else {
-                Text(gauge.source.label)
+                Text(gauge.sourceLabel)
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }

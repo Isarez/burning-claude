@@ -13,6 +13,7 @@ final class Preferences {
         static let trackedRoots = "trackedRoots"
         static let barLength = "barLength"
         static let sessionAccounts = "sessionAccounts"
+        static let codexAccounts = "codexAccounts"
 
         /// Replaced by `trackedRoots`. Read once, to migrate, then deleted.
         static let legacyExtraRoots = "extraRoots"
@@ -133,6 +134,18 @@ final class Preferences {
         set {
             guard let data = try? Storage.encoder.encode(newValue) else { return }
             defaults.set(data, forKey: Key.sessionAccounts)
+        }
+    }
+
+    /// ChatGPT accounts read through Codex, one per Codex home the user added.
+    var codexAccounts: [CodexAccount] {
+        get {
+            guard let data = defaults.data(forKey: Key.codexAccounts) else { return [] }
+            return (try? Storage.decoder.decode([CodexAccount].self, from: data)) ?? []
+        }
+        set {
+            guard let data = try? Storage.encoder.encode(newValue) else { return }
+            defaults.set(data, forKey: Key.codexAccounts)
         }
     }
 

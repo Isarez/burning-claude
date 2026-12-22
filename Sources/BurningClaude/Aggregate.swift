@@ -54,6 +54,17 @@ struct Gauge {
     var fraction: Double = 0
     var resetAt: Date?
     var source: CalibrationSource = .none
+    var provider: Provider = .claude
+
+    /// Where the reading came from, or what to do when there is none.
+    var sourceLabel: String {
+        guard provider == .chatGPT else { return source.label }
+        switch source {
+        case .official(let at), .live(let at): return "from ChatGPT · \(Fmt.relative(at))"
+        case .expired:                         return "expired — refresh to update"
+        case .none:                            return "not reported by ChatGPT"
+        }
+    }
 
     var percent: Int { Int((fraction * 100).rounded()) }
 
@@ -98,9 +109,10 @@ enum Aggregator {
         kind: LimitKind,
         snapshot: UtilizationSnapshot?,
         now: Date = Date(),
-        live: Bool = false
+        live: Bool = false,
+        provider: Provider = .claude
     ) -> Gauge {
-        var gauge = Gauge()
+        var gauge = Gauge(provider: provider)
         guard let snapshot, let official = snapshot.limit(for: kind) else { return gauge }
 
         if official.isCurrent(now: now) {

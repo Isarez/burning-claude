@@ -6,7 +6,7 @@
 
 <p align="center">
   A macOS menu bar app that shows how close each of your Claude accounts is to
-  its <b>5-hour</b> and <b>7-day</b> limits.
+  its <b>5-hour</b> and <b>7-day</b> limits — and your ChatGPT accounts too.
 </p>
 
 <p align="center">
@@ -20,8 +20,11 @@
 - **One pair of bars per account** in the menu bar — 5-hour on top, 7-day
   below — labelled by initial, with a flame that takes the colour of whichever
   limit is hottest.
-- **Real figures, never estimates.** Every percentage is Anthropic's own; the
-  app does no local guessing.
+- **Real figures, never estimates.** Every percentage is Anthropic's or
+  OpenAI's own; the app does no local guessing.
+- **ChatGPT too.** Shows the 5-hour and 7-day Codex limits of a ChatGPT account,
+  with its initial ringed in the menu bar. See [Tracking
+  ChatGPT](#tracking-chatgpt).
 - **Two sources, mixable per account**
 
   | Source | Freshness | Covers |
@@ -103,10 +106,13 @@ can use both:
 
 No Anthropic **API key** is used — this reads subscription limits, not the API.
 
+**For ChatGPT accounts** you need the [Codex CLI](https://github.com/openai/codex),
+signed in with ChatGPT rather than an API key.
+
 **What it asks of macOS:** the **login keychain** (only to store a session key),
 **notifications** (optional, for threshold alerts), and **network access to
 `claude.ai`** (only for session-key accounts — config directories work
-offline). It needs no Full Disk Access, Accessibility, or admin password.
+offline; ChatGPT accounts go through Codex, which contacts OpenAI itself). It needs no Full Disk Access, Accessibility, or admin password.
 
 ## Install
 
@@ -196,6 +202,23 @@ printf '%s' "$input" | jq -c '{rate_limits, at: now}' \
 
 Settings → **Live figures** shows this with a copy button.
 
+## Tracking ChatGPT
+
+Sign in to Codex with `codex login`, then press `+` beside the directory under
+**Settings → Accounts → ChatGPT**. Figures are fetched on every refresh by
+asking `codex app-server`, the interface Codex's editor extensions use, so they
+match `/status` in Codex.
+
+These are the account's **Codex** limits. Message caps in the ChatGPT app are
+not published anywhere the app can read, so they are not shown.
+
+For a second account, give it its own Codex home. Any `~/.codex-*` directory is
+offered in Settings:
+
+```bash
+mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login
+```
+
 ## Privacy
 
 - **Config-directory accounts** read files already on disk. No network, no
@@ -204,6 +227,9 @@ Settings → **Live figures** shows this with a copy button.
   else. It is stored only in your login keychain (service
   `com.local.claudetokenmeter.sessionkey`), never in `UserDefaults`, app state
   or a log line, and removing the account deletes it.
+- **ChatGPT accounts** are read by running your own `codex` command. The login
+  stays with Codex; the app never opens its `auth.json`. The account's email and
+  plan are kept in the app's settings to label the row.
 - The app **cannot read your browser's cookie store** — you paste the key in
   yourself.
 - App state lives in `~/Library/Application Support/BurningClaude/`.

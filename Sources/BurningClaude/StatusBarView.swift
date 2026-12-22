@@ -5,6 +5,7 @@ struct AccountMeter {
     var initial: String
     var fiveHour: Double?
     var weekly: Double?
+    var provider: Provider = .claude
 
     var hottest: Double? { [fiveHour, weekly].compactMap { $0 }.max() }
 }
@@ -96,7 +97,7 @@ final class StatusBarView: NSView {
         var x = Self.flameWidth + Self.gap
         for meter in meters {
             if showsInitials {
-                draw(initial: meter.initial, x: x, centerY: h / 2)
+                draw(initial: meter.initial, ringed: meter.provider == .chatGPT, x: x, centerY: h / 2)
                 x += Self.initialWidth + Self.gap
             }
             draw(fraction: meter.fiveHour, barX: x, centerY: topY)
@@ -107,7 +108,7 @@ final class StatusBarView: NSView {
 
     private func drawFlame(centerY: CGFloat) {
         let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        guard let flame = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "Claude usage")?
+        guard let flame = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "Usage")?
             .withSymbolConfiguration(config) else { return }
 
         let size = flame.size
@@ -128,9 +129,21 @@ final class StatusBarView: NSView {
         tinted.draw(in: rect)
     }
 
-    private func draw(initial: String, x: CGFloat, centerY: CGFloat) {
+    /// A ChatGPT account's initial is ringed. The same email usually signs in to
+    /// both services, so the letter alone would not tell the two apart.
+    private func draw(initial: String, ringed: Bool, x: CGFloat, centerY: CGFloat) {
+        if ringed {
+            let diameter: CGFloat = 12
+            let ring = NSBezierPath(ovalIn: NSRect(
+                x: x + (Self.initialWidth - diameter) / 2, y: centerY - diameter / 2,
+                width: diameter, height: diameter
+            ))
+            ring.lineWidth = 1
+            NSColor.secondaryLabelColor.setStroke()
+            ring.stroke()
+        }
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: ringed ? 7.5 : 9, weight: .semibold),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
         let size = (initial as NSString).size(withAttributes: attrs)

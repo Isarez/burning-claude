@@ -96,7 +96,7 @@ struct SettingsView: View {
     private var thresholdSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("THRESHOLDS").sectionHeader()
-            Text("Percentages are Anthropic's own, read from the usage figures "
+            Text("Claude percentages are Anthropic's own, read from the usage figures "
                  + "Claude Code caches — the same numbers /usage shows in the "
                  + "terminal. They refresh whenever Claude Code runs; in between, "
                  + "the gauge is carried forward locally.")
@@ -176,7 +176,7 @@ struct SettingsView: View {
                  + "which never touches this machine.")
                 .helpText()
 
-            if trackedRoots.isEmpty && sessionAccounts.isEmpty {
+            if trackedRoots.isEmpty && sessionAccounts.isEmpty && prefs.codexAccounts.isEmpty {
                 Label("No accounts yet — sign in to start tracking one.",
                       systemImage: "person.crop.circle.badge.questionmark")
                     .font(.system(size: 11))
@@ -223,6 +223,7 @@ struct SettingsView: View {
             }
 
             suggestionsSection
+            chatGPTSection
         }
         .sheet(isPresented: $showAddAccount) { addAccountSheet }
         .sheet(isPresented: $showSessionKeySheet) {
@@ -235,6 +236,69 @@ struct SettingsView: View {
                 onCancel: { showSessionKeySheet = false }
             )
         }
+    }
+
+    /// ChatGPT accounts, tracked and offered. Read straight from preferences
+    /// rather than mirrored in `@State`: the email and plan arrive with the
+    /// first refresh, and the store publishes when they do.
+    @ViewBuilder
+    private var chatGPTSection: some View {
+        let tracked = prefs.codexAccounts
+        let homes = Set(tracked.map(\.home))
+        let offered = CodexAccount.discover().filter { !homes.contains($0.home) }
+
+        VStack(alignment: .leading, spacing: 4) {
+            Text("CHATGPT").sectionHeader()
+            Text("The 5-hour and 7-day Codex limits of a ChatGPT account, asked "
+                 + "for through the Codex CLI on every refresh. Codex keeps the "
+                 + "login; this app never reads it. Message caps in the ChatGPT "
+                 + "app itself are not published, so they are not shown.")
+                .helpText()
+
+            ForEach(tracked) { account in
+                codexRow(account, icon: "checkmark.circle.fill", tint: .green,
+                         title: account.label, button: "minus.circle",
+                         help: "Stop tracking this account (Codex stays signed in)") {
+                    store.removeCodexAccount(account)
+                }
+            }
+            ForEach(offered) { account in
+                codexRow(account, icon: "folder", tint: .secondary,
+                         title: "Found on this Mac — not tracked", button: "plus.circle",
+                         help: "Track the ChatGPT account signed in here") {
+                    store.addCodexAccount(account)
+                }
+            }
+            if tracked.isEmpty && offered.isEmpty {
+                Text("Codex was not found on this Mac. Install the Codex CLI and "
+                     + "run `codex login`, then reopen Settings.")
+                    .helpText()
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func codexRow(
+        _ account: CodexAccount, icon: String, tint: Color, title: String,
+        button: String, help: String, action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 10))
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 11, weight: .medium))
+                Text(account.home)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            }
+            Spacer()
+            Button(action: action) { Image(systemName: button) }
+                .buttonStyle(.borderless)
+                .help(help)
+        }
+        .padding(6)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 
     /// Config directories that exist on this Mac but are not tracked. Offered,
@@ -471,13 +535,12 @@ struct SettingsView: View {
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("DATA").sectionHeader()
-            Text(sessionAccounts.isEmpty
-                 ? "Everything is read from local transcript files. Nothing is "
-                   + "sent anywhere, and no credentials are read."
-                 : "Config-directory accounts are read from local files only. "
-                   + "Session-key accounts additionally contact claude.ai, using "
-                   + "a key kept in your login keychain — nothing else leaves "
-                   + "this Mac.")
+            Text("Config-directory accounts are read from local files only."
+                 + (sessionAccounts.isEmpty ? "" : " Session-key accounts contact "
+                    + "claude.ai, using a key kept in your login keychain.")
+                 + (prefs.codexAccounts.isEmpty ? "" : " ChatGPT accounts are read "
+                    + "by running Codex, which contacts OpenAI with its own login.")
+                 + " Nothing else leaves this Mac.")
                 .helpText()
 
             HStack {

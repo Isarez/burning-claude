@@ -17,6 +17,13 @@ struct AccountGauges: Identifiable {
     /// swallowed: a session key that has quietly expired otherwise looks
     /// identical to an account that simply has no usage.
     var errorMessage: String? = nil
+    var provider: Provider = .claude
+
+    /// Name used in alerts. The same person often has the same email with both
+    /// services, so ChatGPT accounts say which one they are.
+    var alertLabel: String {
+        provider == .chatGPT ? "\(account.shortLabel) (ChatGPT)" : account.shortLabel
+    }
 
     var id: String { account.uuid }
 
@@ -40,6 +47,9 @@ final class UsageStore: ObservableObject {
     /// Keyed by `SessionAccount.accountUUID`.
     private var sessionSnapshots: [String: UtilizationSnapshot] = [:]
     private var sessionErrors: [String: String] = [:]
+    /// Keyed by `CodexAccount.home`.
+    private var codexSnapshots: [String: UtilizationSnapshot] = [:]
+    private var codexErrors: [String: String] = [:]
     private var timer: Timer?
     /// The highest threshold already announced for each account/limit, keyed by
     /// the window it belongs to. Persisted so a relaunch does not re-announce.
@@ -100,9 +110,11 @@ final class UsageStore: ObservableObject {
         // Independent of the transcript scan, and network-bound, so the two
         // run together rather than adding their latencies.
         async let fetched: Void = refreshSessionAccounts()
+        async let fetchedCodex: Void = refreshCodexAccounts()
 
         let fresh = await scanned
         await fetched
+        await fetchedCodex
 
         let cutoff = Date().addingTimeInterval(-Self.retention)
         if !fresh.usage.isEmpty {
@@ -199,6 +211,56 @@ final class UsageStore: ObservableObject {
         Preferences.shared.sessionAccounts.removeAll { $0.id == account.id }
         sessionSnapshots[account.accountUUID] = nil
         sessionErrors[account.accountUUID] = nil
+        recompute()
+    }
+
+    // MARK: - ChatGPT accounts
+
+    /// Asks Codex for each ChatGPT account's figures. As with session keys, a
+    /// failure is recorded per account and the last good reading is kept.
+    private func refreshCodexAccounts() async {
+        await withTaskGroup(of: (String, Result<CodexClient.Reading, Error>).self) { group in
+            for account in Preferences.shared.codexAccounts {
+                group.addTask {
+                    do {
+                        return (account.home, .success(try await CodexClient.usage(for: account)))
+                    } catch {
+                        return (account.home, .failure(error))
+                    }
+                }
+            }
+            for await (home, result) in group {
+                // Re-read each time: the account may have been removed in
+                // Settings while Codex was answering.
+                var tracked = Preferences.shared.codexAccounts
+                guard let index = tracked.firstIndex(where: { $0.home == home }) else { continue }
+                switch result {
+                case .success(let reading):
+                    codexSnapshots[home] = reading.snapshot
+                    codexErrors[home] = nil
+                    if tracked[index] != reading.account {
+                        tracked[index] = reading.account
+                        Preferences.shared.codexAccounts = tracked
+                    }
+                case .failure(let error):
+                    codexErrors[home] = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func addCodexAccount(_ account: CodexAccount) {
+        guard !Preferences.shared.codexAccounts.contains(where: { $0.home == account.home }) else { return }
+        Preferences.shared.codexAccounts.append(account)
+        recompute()
+        Task { await refresh() }
+    }
+
+    /// Stops tracking a ChatGPT account. Codex and its login are left alone.
+    func removeCodexAccount(_ account: CodexAccount) {
+        Preferences.shared.codexAccounts.removeAll { $0.home == account.home }
+        codexSnapshots[account.home] = nil
+        codexErrors[account.home] = nil
         recompute()
     }
 
@@ -307,6 +369,22 @@ final class UsageStore: ObservableObject {
             ))
         }
 
+        for codex in Preferences.shared.codexAccounts {
+            let snapshot = codexSnapshots[codex.home]
+            built.append(AccountGauges(
+                account: codex.asAccount,
+                isCurrent: true,
+                fiveHour: Aggregator.gauge(kind: .session, snapshot: snapshot, now: now,
+                                           live: true, provider: .chatGPT),
+                weekly: Aggregator.gauge(kind: .weekly, snapshot: snapshot, now: now,
+                                         live: true, provider: .chatGPT),
+                byModel: [],
+                containsInferred: false,
+                errorMessage: codexErrors[codex.home],
+                provider: .chatGPT
+            ))
+        }
+
         accounts = built.sorted {
             ($0.isCurrent ? 0 : 1, -$0.headlineFraction, $0.account.email)
                 < ($1.isCurrent ? 0 : 1, -$1.headlineFraction, $1.account.email)
@@ -326,7 +404,8 @@ final class UsageStore: ObservableObject {
             AccountMeter(
                 initial: entry.account.shortLabel.prefix(1).uppercased(),
                 fiveHour: entry.fiveHour.isCalibrated ? entry.fiveHour.fraction : nil,
-                weekly: entry.weekly.isCalibrated ? entry.weekly.fraction : nil
+                weekly: entry.weekly.isCalibrated ? entry.weekly.fraction : nil,
+                provider: entry.provider
             )
         }
     }
@@ -397,7 +476,7 @@ final class UsageStore: ObservableObject {
         notified[stateKey] = state
 
         return Crossing(
-            account: entry.account.shortLabel,
+            account: entry.alertLabel,
             limit: label,
             percent: gauge.percent,
             level: level,
@@ -435,7 +514,7 @@ final class UsageStore: ObservableObject {
         let single = Set(ranked.map(\.account)).count == 1
         let title = single
             ? "\(ranked[0].account) — usage \(severity)"
-            : "Claude usage \(severity) — \(ranked.count) limits"
+            : "Usage \(severity) — \(ranked.count) limits"
         let body = ranked.map {
             (single ? "" : "\($0.account) · ")
                 + "\($0.limit) \($0.percent)% · resets \(Fmt.resetAt($0.resetAt))"

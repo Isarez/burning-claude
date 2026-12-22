@@ -93,10 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             lines.append("All accounts: \(Int((combined * 100).rounded()))% used")
         }
         for entry in store.accounts {
+            let name = entry.provider == .chatGPT
+                ? "\(entry.account.email) (ChatGPT)" : entry.account.email
             if store.accounts.count > 1 {
-                lines.append("\(entry.account.shortLabel.prefix(1).uppercased())  \(entry.account.email)")
+                lines.append("\(entry.account.shortLabel.prefix(1).uppercased())  \(name)")
             } else {
-                lines.append(entry.account.email)
+                lines.append(name)
             }
             lines.append("   " + gaugeLine("5-hour", entry.fiveHour))
             lines.append("   " + gaugeLine("7-day", entry.weekly))
@@ -106,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func gaugeLine(_ label: String, _ gauge: Gauge) -> String {
         guard gauge.isCalibrated, let resetAt = gauge.resetAt else {
-            return "\(label): \(gauge.source.label)"
+            return "\(label): \(gauge.sourceLabel)"
         }
         return "\(label): \(gauge.percent)% · resets \(Fmt.resetAt(resetAt))"
     }
